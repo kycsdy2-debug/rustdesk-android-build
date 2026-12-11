@@ -337,6 +337,36 @@ jobs:
             ;;
           esac
 
+      - name: Preserve compiled native library
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: rustdesk-native-arm64
+          path: target/aarch64-linux-android/release/liblibrustdesk.so
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Configure Maven Central mirror
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/maven-central-mirror.gradle <<'GRADLE'
+          def mirror = { repositories ->
+              repositories.all { repository ->
+                  if (repository instanceof org.gradle.api.artifacts.repositories.MavenArtifactRepository &&
+                      repository.url.host in ['repo.maven.apache.org', 'repo1.maven.org', 'jcenter.bintray.com']) {
+                      repository.setUrl('https://maven-central.storage-download.googleapis.com/maven2')
+                  }
+              }
+          }
+          gradle.settingsEvaluated { settings ->
+              mirror(settings.pluginManagement.repositories)
+              mirror(settings.dependencyResolutionManagement.repositories)
+          }
+          gradle.beforeProject { project ->
+              mirror(project.repositories)
+              mirror(project.buildscript.repositories)
+          }
+          GRADLE
+
       - name: Build rustdesk
         shell: bash
         env:

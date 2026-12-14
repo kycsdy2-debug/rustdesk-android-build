@@ -67,7 +67,7 @@ index 09250a8..ffac980 100644
                : (context, child) {
 diff --git a/flutter/lib/mobile/widgets/large_mobile_ui.dart b/flutter/lib/mobile/widgets/large_mobile_ui.dart
 new file mode 100644
-index 0000000..d836d24
+index 0000000..46a90bc
 --- /dev/null
 +++ b/flutter/lib/mobile/widgets/large_mobile_ui.dart
 @@ -0,0 +1,47 @@
@@ -104,7 +104,7 @@ index 0000000..d836d24
 +            child: MediaQuery(
 +              data: media.copyWith(
 +                size: media.size / scale,
-+                devicePixelRatio: media.devicePixelRatio / scale,
++                devicePixelRatio: media.devicePixelRatio * scale,
 +                padding: media.padding / scale,
 +                viewPadding: media.viewPadding / scale,
 +                viewInsets: media.viewInsets / scale,
@@ -120,10 +120,10 @@ index 0000000..d836d24
 +}
 diff --git a/flutter/test/large_mobile_ui_test.dart b/flutter/test/large_mobile_ui_test.dart
 new file mode 100644
-index 0000000..928ace8
+index 0000000..1e2a345
 --- /dev/null
 +++ b/flutter/test/large_mobile_ui_test.dart
-@@ -0,0 +1,121 @@
+@@ -0,0 +1,125 @@
 +import 'package:flutter/material.dart';
 +import 'package:flutter_hbb/mobile/widgets/large_mobile_ui.dart';
 +import 'package:flutter_test/flutter_test.dart';
@@ -164,6 +164,10 @@ index 0000000..928ace8
 +    expect(paintedSize(tester, find.byKey(const Key('button'))),
 +        const Size(128, 80));
 +    expect(paintedSize(tester, find.byIcon(Icons.copy)), const Size(48, 48));
++    expect(
++      MediaQuery.of(tester.element(find.byType(IconButton))).devicePixelRatio,
++      2,
++    );
 +    await tester.tap(find.byType(IconButton));
 +    expect(taps, 1);
 +    expect(tester.takeException(), isNull);

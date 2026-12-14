@@ -1,0 +1,133 @@
+name: Build RustDesk Android large controls
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - patches/android-large-controls.patch
+      - .github/workflows/android-large-ui.yml
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  android-large-ui:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout RustDesk 1.5.5
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          repository: rustdesk/rustdesk
+          ref: c8fcee54fa301850cbe22190e0c2dc38ba4f67bf
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Checkout UI patch
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
+        with:
+          path: build-config
+          persist-credentials: false
+
+      - name: Apply UI changes
+        run: git apply --check build-config/patches/android-large-controls.patch && git apply build-config/patches/android-large-controls.patch
+
+      - name: Install Rust for Android Gradle metadata
+        uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9
+        with:
+          toolchain: '1.75'
+
+      - name: Install Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          channel: stable
+          flutter-version: '3.24.5'
+
+      - name: Patch Flutter SDK
+        run: |
+          cd "$FLUTTER_ROOT"
+          git apply "$GITHUB_WORKSPACE/.github/patches/flutter_3.24.4_dropdown_menu_enableFilter.diff"
+
+      - name: Restore verified native ARM64 library
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: rustdesk-native-arm64
+          run-id: 48753202030
+          github-token: ${{ github.token }}
+          path: native-arm64
+
+      - name: Restore matching bridge files
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: bridge-artifact
+          run-id: 48753202030
+          github-token: ${{ github.token }}
+
+      - name: Install Android NDK
+        uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779
+        id: ndk
+        with:
+          ndk-version: r28c
+          add-to-path: true
+
+      - name: Get Flutter dependencies
+        working-directory: flutter
+        run: flutter pub get --enforce-lockfile
+
+      - name: Check enlarged controls, scrolling, dialogs and session coordinates
+        working-directory: flutter
+        run: flutter test test/large_mobile_ui_test.dart --reporter expanded
+
+      - name: Configure Maven Central mirror
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat > ~/.gradle/init.d/maven-central-mirror.gradle <<'GRADLE'
+          def mirror = { repositories ->
+              repositories.all { repository ->
+                  if (repository instanceof org.gradle.api.artifacts.repositories.MavenArtifactRepository &&
+                      repository.url.host in ['repo.maven.apache.org', 'repo1.maven.org', 'jcenter.bintray.com']) {
+                      repository.setUrl('https://maven-central.storage-download.googleapis.com/maven2')
+                  }
+              }
+          }
+          gradle.settingsEvaluated { settings ->
+              mirror(settings.pluginManagement.repositories)
+              mirror(settings.dependencyResolutionManagement.repositories)
+          }
+          gradle.beforeProject { project ->
+              mirror(project.repositories)
+              mirror(project.buildscript.repositories)
+          }
+          GRADLE
+
+      - name: Restore test signing key
+        env:
+          TEST_KEYSTORE: ${{ secrets.RUSTDESK_TEST_KEYSTORE }}
+        run: |
+          mkdir -p ~/.android
+          printf '%s' "$TEST_KEYSTORE" | base64 --decode > ~/.android/debug.keystore
+          chmod 600 ~/.android/debug.keystore
+
+      - name: Build Android ARM64 APK
+        env:
+          JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
+          ANDROID_NDK_HOME: ${{ steps.ndk.outputs.ndk-path }}
+        run: |
+          export PATH="$JAVA_HOME/bin:$PATH"
+          mkdir -p flutter/android/app/src/main/jniLibs/arm64-v8a
+          cp native-arm64/liblibrustdesk.so flutter/android/app/src/main/jniLibs/arm64-v8a/librustdesk.so
+          cp "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" flutter/android/app/src/main/jniLibs/arm64-v8a/
+          sed -i 's/org.gradle.jvmargs=-Xmx1024M/org.gradle.jvmargs=-Xmx2g/g' flutter/android/gradle.properties
+          sed -i 's/signingConfigs.release/signingConfigs.debug/g' flutter/android/app/build.gradle
+          cd flutter
+          flutter build apk --release --target-platform android-arm64 --split-per-abi
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk ../rustdesk-1.5.5-aarch64-large-ui.apk
+
+      - name: Upload enlarged UI APK
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: rustdesk-1.5.5-android-arm64-large-ui
+          path: rustdesk-1.5.5-aarch64-large-ui.apk
+          if-no-files-found: error
+          retention-days: 30

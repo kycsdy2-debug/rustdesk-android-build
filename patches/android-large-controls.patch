@@ -65,6 +65,38 @@ index 09250a8..ffac980 100644
                      ),
                    )
                : (context, child) {
+diff --git a/flutter/lib/mobile/pages/home_page.dart b/flutter/lib/mobile/pages/home_page.dart
+index fbf8825..4d1cd64 100644
+--- a/flutter/lib/mobile/pages/home_page.dart
++++ b/flutter/lib/mobile/pages/home_page.dart
+@@ -8,6 +8,7 @@ import '../../common/widgets/chat_page.dart';
+ import '../../models/platform_model.dart';
+ import '../../models/state_model.dart';
+ import 'connection_page.dart';
++import '../widgets/mobile_exit_button.dart';
+ 
+ abstract class PageShape extends Widget {
+   final String title = "";
+@@ -77,7 +78,18 @@ class HomePageState extends State<HomePage> {
+           appBar: AppBar(
+             centerTitle: true,
+             title: appTitle(),
+-            actions: _pages.elementAt(_selectedIndex).appBarActions,
++            actions: [
++              ..._pages.elementAt(_selectedIndex).appBarActions,
++              if (isAndroid)
++                MobileExitButton(
++                  label: translate('Exit'),
++                  errorLabel: translate('Failed'),
++                  onStop: () async {
++                    await gFFI.serverModel.closeAll();
++                    await gFFI.serverModel.stopService();
++                  },
++                ),
++            ],
+           ),
+           bottomNavigationBar: BottomNavigationBar(
+             key: navigationBarKey,
 diff --git a/flutter/lib/mobile/widgets/large_mobile_ui.dart b/flutter/lib/mobile/widgets/large_mobile_ui.dart
 new file mode 100644
 index 0000000..46a90bc
@@ -116,6 +148,66 @@ index 0000000..46a90bc
 +        ),
 +      );
 +    });
++  }
++}
+diff --git a/flutter/lib/mobile/widgets/mobile_exit_button.dart b/flutter/lib/mobile/widgets/mobile_exit_button.dart
+new file mode 100644
+index 0000000..e6ab1a9
+--- /dev/null
++++ b/flutter/lib/mobile/widgets/mobile_exit_button.dart
+@@ -0,0 +1,54 @@
++import 'package:flutter/material.dart';
++import 'package:flutter/services.dart';
++
++class MobileExitButton extends StatefulWidget {
++  final Future<void> Function() onStop;
++  final String label;
++  final String errorLabel;
++
++  const MobileExitButton({
++    super.key,
++    required this.onStop,
++    required this.label,
++    required this.errorLabel,
++  });
++
++  @override
++  State<MobileExitButton> createState() => _MobileExitButtonState();
++}
++
++class _MobileExitButtonState extends State<MobileExitButton> {
++  bool _exiting = false;
++
++  Future<void> _exit() async {
++    if (_exiting) return;
++    setState(() => _exiting = true);
++    try {
++      await widget.onStop();
++      await SystemNavigator.pop();
++    } catch (error, stack) {
++      debugPrint('Unable to stop remote sharing: $error');
++      debugPrintStack(stackTrace: stack);
++      if (mounted) {
++        ScaffoldMessenger.of(context).showSnackBar(
++          SnackBar(content: Text(widget.errorLabel)),
++        );
++      }
++    } finally {
++      if (mounted) setState(() => _exiting = false);
++    }
++  }
++
++  @override
++  Widget build(BuildContext context) {
++    return TextButton.icon(
++      onPressed: _exiting ? null : _exit,
++      style: TextButton.styleFrom(
++        foregroundColor: Theme.of(context).appBarTheme.foregroundColor ??
++            Theme.of(context).colorScheme.onPrimary,
++      ),
++      icon: const Icon(Icons.exit_to_app),
++      label: Text(widget.label),
++    );
 +  }
 +}
 diff --git a/flutter/test/large_mobile_ui_test.dart b/flutter/test/large_mobile_ui_test.dart
@@ -246,6 +338,95 @@ index 0000000..1e2a345
 +    expect(sessionSize, const Size(1920, 1080));
 +    await tester.tapAt(const Offset(700, 300));
 +    expect(position, const Offset(700, 300));
++    expect(tester.takeException(), isNull);
++  });
++}
+diff --git a/flutter/test/mobile_exit_button_test.dart b/flutter/test/mobile_exit_button_test.dart
+new file mode 100644
+index 0000000..648ae97
+--- /dev/null
++++ b/flutter/test/mobile_exit_button_test.dart
+@@ -0,0 +1,83 @@
++import 'dart:async';
++
++import 'package:flutter/material.dart';
++import 'package:flutter/services.dart';
++import 'package:flutter_hbb/mobile/widgets/mobile_exit_button.dart';
++import 'package:flutter_test/flutter_test.dart';
++
++void main() {
++  testWidgets('Exit stops sharing before closing Android and blocks repeat taps',
++      (tester) async {
++    final stopped = Completer<void>();
++    final events = <String>[];
++    tester.binding.defaultBinaryMessenger
++        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
++      if (call.method == 'SystemNavigator.pop') events.add('closed');
++      return null;
++    });
++    addTearDown(() => tester.binding.defaultBinaryMessenger
++        .setMockMethodCallHandler(SystemChannels.platform, null));
++
++    await tester.pumpWidget(MaterialApp(
++      home: Scaffold(
++        appBar: AppBar(actions: [
++          MobileExitButton(
++            label: 'Exit',
++            errorLabel: 'Failed',
++            onStop: () async {
++              events.add('stopping');
++              await stopped.future;
++              events.add('stopped');
++            },
++          ),
++        ]),
++      ),
++    ));
++
++    await tester.tap(find.text('Exit'));
++    await tester.pump();
++    await tester.tap(find.text('Exit'));
++    expect(events, ['stopping']);
++    stopped.complete();
++    await tester.pumpAndSettle();
++    expect(events, ['stopping', 'stopped', 'closed']);
++    expect(tester.takeException(), isNull);
++  });
++
++  testWidgets('failed shutdown keeps the screen open and allows retry',
++      (tester) async {
++    var closed = false;
++    var fail = true;
++    tester.binding.defaultBinaryMessenger
++        .setMockMethodCallHandler(SystemChannels.platform, (call) async {
++      if (call.method == 'SystemNavigator.pop') closed = true;
++      return null;
++    });
++    addTearDown(() => tester.binding.defaultBinaryMessenger
++        .setMockMethodCallHandler(SystemChannels.platform, null));
++
++    await tester.pumpWidget(MaterialApp(
++      home: Scaffold(
++        appBar: AppBar(actions: [
++          MobileExitButton(
++            label: 'Exit',
++            errorLabel: 'Failed',
++            onStop: () async {
++              if (fail) throw StateError('Stop failed');
++            },
++          ),
++        ]),
++      ),
++    ));
++
++    await tester.tap(find.text('Exit'));
++    await tester.pumpAndSettle();
++    expect(closed, isFalse);
++    expect(find.text('Failed'), findsOneWidget);
++    fail = false;
++    await tester.tap(find.text('Exit'));
++    await tester.pumpAndSettle();
++    expect(closed, isTrue);
 +    expect(tester.takeException(), isNull);
 +  });
 +}

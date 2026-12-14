@@ -83,9 +83,9 @@ jobs:
         working-directory: flutter
         run: flutter pub get --enforce-lockfile
 
-      - name: Check enlarged controls, scrolling, dialogs and session coordinates
+      - name: Check enlarged controls, exit shutdown and session coordinates
         working-directory: flutter
-        run: flutter test test/large_mobile_ui_test.dart --reporter expanded
+        run: flutter test test/large_mobile_ui_test.dart test/mobile_exit_button_test.dart --reporter expanded
 
       - name: Configure Maven Central mirror
         run: |
@@ -145,13 +145,13 @@ jobs:
           python3 build-config/Tools/finalize_ui_apk.py raw-large-ui.apk baseline-apk/rustdesk-1.5.5-aarch64.apk unsigned-ui.apk
           tools="$ANDROID_HOME/build-tools/36.0.0"
           "$tools/zipalign" -P 16 -f 4 unsigned-ui.apk aligned-ui.apk
-          "$tools/apksigner" sign --ks ~/.android/debug.keystore --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out rustdesk-1.5.5-aarch64-large-ui.apk aligned-ui.apk
-          "$tools/apksigner" verify --verbose rustdesk-1.5.5-aarch64-large-ui.apk
+          "$tools/apksigner" sign --ks ~/.android/debug.keystore --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out rustdesk-1.5.5-aarch64-large-ui-exit.apk aligned-ui.apk
+          "$tools/apksigner" verify --verbose rustdesk-1.5.5-aarch64-large-ui-exit.apk
 
       - name: Upload enlarged UI APK
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: rustdesk-1.5.5-android-arm64-large-ui
-          path: rustdesk-1.5.5-aarch64-large-ui.apk
+          name: rustdesk-1.5.5-android-arm64-large-ui-exit
+          path: rustdesk-1.5.5-aarch64-large-ui-exit.apk
           if-no-files-found: error
           retention-days: 30

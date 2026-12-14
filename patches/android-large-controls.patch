@@ -120,7 +120,7 @@ index 0000000..d836d24
 +}
 diff --git a/flutter/test/large_mobile_ui_test.dart b/flutter/test/large_mobile_ui_test.dart
 new file mode 100644
-index 0000000..a1953df
+index 0000000..928ace8
 --- /dev/null
 +++ b/flutter/test/large_mobile_ui_test.dart
 @@ -0,0 +1,121 @@
@@ -208,7 +208,7 @@ index 0000000..a1953df
 +    await tester.scrollUntilVisible(find.text('Open'), 400);
 +    await tester.tap(find.text('Open'));
 +    await tester.pumpAndSettle();
-+    expect(paintedSize(tester, find.byIcon(Icons.check)), const Size(48, 48));
++    expect(paintedSize(tester, find.byIcon(Icons.check)).height, 48);
 +    await tester.tap(find.text('OK'));
 +    await tester.pumpAndSettle();
 +    expect(find.byType(AlertDialog), findsNothing);

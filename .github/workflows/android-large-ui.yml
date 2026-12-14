@@ -64,6 +64,14 @@ jobs:
           run-id: 48753202030
           github-token: ${{ github.token }}
 
+      - name: Restore verified baseline APK
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: rustdesk-1.5.5-android-arm64-test-apk
+          run-id: 48753202030
+          github-token: ${{ github.token }}
+          path: baseline-apk
+
       - name: Install Android NDK
         uses: nttld/setup-ndk@ed92fe6cadad69be94a966a7ee3271275e62f779
         id: ndk
@@ -127,7 +135,18 @@ jobs:
           sed -i 's/signingConfigs.release/signingConfigs.debug/g' flutter/android/app/build.gradle
           cd flutter
           flutter build apk --release --target-platform android-arm64 --split-per-abi
-          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk ../rustdesk-1.5.5-aarch64-large-ui.apk
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk ../raw-large-ui.apk
+
+      - name: Preserve baseline native modules and sign with retained test key
+        env:
+          JAVA_HOME: /usr/lib/jvm/java-17-openjdk-amd64
+        run: |
+          export PATH="$JAVA_HOME/bin:$PATH"
+          python3 build-config/Tools/finalize_ui_apk.py raw-large-ui.apk baseline-apk/rustdesk-1.5.5-aarch64.apk unsigned-ui.apk
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/zipalign" -P 16 -f 4 unsigned-ui.apk aligned-ui.apk
+          "$tools/apksigner" sign --ks ~/.android/debug.keystore --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out rustdesk-1.5.5-aarch64-large-ui.apk aligned-ui.apk
+          "$tools/apksigner" verify --verbose rustdesk-1.5.5-aarch64-large-ui.apk
 
       - name: Upload enlarged UI APK
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
